@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Збірник тестів з історії України — Інтерактивний тренажер</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-badge">ІСТОРІЯ УКРАЇНИ</span>
+        <div>
+          <h1>Збірник тестів з історії України</h1>
+          <p class="subtitle">Інтерактивний тренажер: вибір однієї відповіді та встановлення відповідності</p>
+        </div>
+      </div>
+      <div class="header-stats">
+        <div class="stat-pill">
+          <span class="stat-label">Запитань у базі</span>
+          <span class="stat-value" id="totalQuestionsCount">0</span>
+        </div>
+        <div class="stat-pill">
+          <span class="stat-label">Опрацьовано</span>
+          <span class="stat-value" id="answeredCount">0</span>
+        </div>
+      </div>
+    </header>
+
+    <nav class="mode-switch" aria-label="Режим роботи">
+      <button id="allModeBtn" class="mode-btn active" type="button">Усі запитання</button>
+      <button id="examModeBtn" class="mode-btn" type="button">Іспит</button>
+    </nav>
+
+    <section class="exam-panel" id="examPanel" hidden>
+      <div>
+        <h2>Іспит</h2>
+        <p>Оберіть кількість завдань. Час: 60 хвилин для 40 або 90 хвилин для 60 завдань.</p>
+      </div>
+      <div class="exam-actions">
+        <label for="examSize">Кількість завдань</label>
+        <select id="examSize"><option value="40">40 завдань · 60 хв</option><option value="60">60 завдань · 90 хв</option></select>
+        <button id="startExamBtn" class="btn btn-primary" type="button">Почати іспит</button>
+        <strong id="examTimer" aria-live="polite"></strong>
+        <button id="finishExamBtn" class="btn btn-secondary" type="button" hidden>Завершити іспит</button>
+      </div>
+      <p id="examStatus" class="exam-status" aria-live="polite"></p>
+    </section>
+
+    <section class="controls-panel">
+      <div class="filter-group">
+        <button class="filter-btn active" data-filter="all">Усі запитання</button>
+        <button class="filter-btn" data-filter="single">Вибір відповіді (А–Г)</button>
+        <button class="filter-btn" data-filter="matching">На відповідність (1–4 / А–Д)</button>
+        <button class="filter-btn" data-filter="unanswered">Непройдені</button>
+      </div>
+
+      <div class="search-and-actions">
+        <input
+          type="search"
+          id="searchInput"
+          class="search-input"
+          placeholder="Пошук за номером або текстом запитання..."
+          aria-label="Пошук запитань"
+        />
+        <button id="shuffleBtn" class="btn btn-secondary" type="button">Перемішати</button>
+        <button id="resetAllBtn" class="btn btn-danger-outline" type="button">Скинути прогрес</button>
+      </div>
+    </section>
+
+    <div class="progress-wrapper">
+      <div class="progress-bar" id="progressBar"></div>
+    </div>
+
+    <main id="questionsContainer" class="questions-grid"></main>
+
+    <footer class="footer">
+      <p>Локальний прогрес автоматично зберігається у браузері (localStorage). Готово до запуску без сервера.</p>
+    </footer>
+  </div>
+
+  <script src="questions.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
