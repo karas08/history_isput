@@ -61,9 +61,11 @@
       const migrated = {};
       const migratedIds = new Set();
       allQuestions.forEach((q) => {
-        if (!migratedIds.has(String(q.id)) && legacy[q.id]) {
-          migrated[ q.uid || q.id ] = legacy[q.id];
-          migratedIds.add(String(q.id));
+        if (q.legacyId === null) return;
+        const legacyId = String(q.legacyId ?? q.id);
+        if (!migratedIds.has(legacyId) && legacy[legacyId]) {
+          migrated[answerKey(q)] = legacy[legacyId];
+          migratedIds.add(legacyId);
         }
       });
       localStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
@@ -137,11 +139,6 @@
     const selectedIdx = typeof ans.selectedIndex === "number" ? ans.selectedIndex : null;
     const answerIdx = Number.isInteger(q.correctIndex) ? q.correctIndex : q.answerIndex;
 
-    let noteHtml = "";
-    if (q.note) {
-      noteHtml = `<div class="q-note">${escapeHtml(q.note)}</div>`;
-    }
-
     const optionsHtml = (q.options || [])
       .map((opt, idx) => {
         const letter = letters[idx] || String(idx + 1);
@@ -163,9 +160,9 @@
         <span class="q-badge">Завдання №${q.id}</span>
         <span class="q-type-tag">Вибір однієї відповіді</span>
       </div>
-      <p class="q-text">${escapeHtml(q.question)}</p>
-      ${noteHtml}
+      ${renderQuestionText(q)}
       <div class="options-list">${optionsHtml}</div>
+      ${renderAnswerNote(q, ans.checked)}
       <div class="q-footer">
         <span>${ans.checked ? examFeedback(q, ans) : selectedIdx !== null ? "Обрано: " + (letters[selectedIdx] || "") : "Оберіть варіант"}</span>
         <div class="q-actions"><button class="btn btn-primary check-answer-btn" type="button" ${selectedIdx === null ? "disabled" : ""}>Відповісти</button><button class="clear-q-btn" type="button">Очистити</button></div>
@@ -329,7 +326,7 @@
       }).join("")}</div><div class="match-right-ref"><strong>Варіанти:</strong><ul>${(q.right || []).map(r => `<li><strong>${escapeHtml(r.key)}.</strong> ${escapeHtml(r.text)}</li>`).join("")}</ul></div>`;
     }
     const feedback = submitted ? examFeedback(q, ans) : "";
-    card.innerHTML = `<div class="q-header"><span class="q-badge">Іспит · ${index + 1} / ${examQuestions.length}</span><span class="q-type-tag">${q.type === "matching" ? "Встановлення відповідності" : "Одна правильна відповідь"}</span></div><p class="q-text">${escapeHtml(q.question)}</p>${q.note ? `<div class="q-note">${escapeHtml(q.note)}</div>` : ""}${content}<div class="q-footer"><span>${feedback}</span><button class="btn btn-primary exam-submit" type="button" ${submitted || examFinished ? "disabled" : ""}>Відповісти</button></div>`;
+    card.innerHTML = `<div class="q-header"><span class="q-badge">Іспит · ${index + 1} / ${examQuestions.length}</span><span class="q-type-tag">${q.type === "matching" ? "Встановлення відповідності" : "Одна правильна відповідь"}</span></div>${renderQuestionText(q)}${content}${renderAnswerNote(q, submitted)}<div class="q-footer"><span>${feedback}</span><button class="btn btn-primary exam-submit" type="button" ${submitted || examFinished ? "disabled" : ""}>Відповісти</button></div>`;
     card.querySelectorAll('input[type="radio"]').forEach(input => input.addEventListener("change", () => {
       userAnswers[answerKey(q)] = { ...(userAnswers[answerKey(q)] || {}), selectedIndex: Number(input.value) }; saveProgress();
     }));
@@ -406,6 +403,17 @@
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
+  }
+
+  function renderQuestionText(q) {
+    const source = /^https:\/\//i.test(q.source || "")
+      ? `<p><a href="${escapeHtml(q.source)}" target="_blank" rel="noopener noreferrer">Сторінка збірника (PDF)</a></p>`
+      : "";
+    return `<p class="q-text">${escapeHtml(q.question)}</p>${source}`;
+  }
+
+  function renderAnswerNote(q, checked) {
+    return checked && q.note ? `<div class="q-note">${escapeHtml(q.note)}</div>` : "";
   }
 
   filterBtns.forEach((btn) => {
