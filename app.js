@@ -11,6 +11,7 @@
   let examQuestions = [];
   let examEndsAt = 0;
   let examFinished = false;
+  let reviewMistakesOnly = false;
   let examTimerId = null;
 
   const totalEl = document.getElementById("totalQuestionsCount");
@@ -27,6 +28,8 @@
   const finishExamBtn = document.getElementById("finishExamBtn");
   const examPanelEl = document.getElementById("examPanel");
   const controlsPanelEl = document.querySelector(".controls-panel");
+  const examSummaryEl = document.getElementById("examSummary");
+  const reviewMistakesBtn = document.getElementById("reviewMistakesBtn");
   const allModeBtn = document.getElementById("allModeBtn");
   const examModeBtn = document.getElementById("examModeBtn");
   let currentView = "all";
@@ -43,6 +46,9 @@
       examFinished = false;
       examTimerEl.textContent = "";
       finishExamBtn.hidden = true;
+      examSummaryEl.hidden = true;
+      reviewMistakesBtn.hidden = true;
+      reviewMistakesOnly = false;
       examStatusEl.textContent = "Іспит залишено. Можна повернутися до всіх запитань або розпочати новий.";
     }
     applyFilters();
@@ -162,7 +168,7 @@
       </div>
       ${renderQuestionText(q)}
       <div class="options-list">${optionsHtml}</div>
-      ${renderAnswerNote(q, ans.checked)}
+      ${ans.checked ? renderExplanation(q) : ""}
       <div class="q-footer">
         <span>${ans.checked ? examFeedback(q, ans) : selectedIdx !== null ? "Обрано: " + (letters[selectedIdx] || "") : "Оберіть варіант"}</span>
         <div class="q-actions"><button class="btn btn-primary check-answer-btn" type="button" ${selectedIdx === null ? "disabled" : ""}>Відповісти</button><button class="clear-q-btn" type="button">Очистити</button></div>
@@ -240,6 +246,7 @@
         <strong>Варіанти для зіставлення (А–Д):</strong>
         <ul>${rightListHtml}</ul>
       </div>
+      ${ans.checked ? renderExplanation(q) : ""}
       <div class="q-footer">
         <span>${ans.checked ? examFeedback(q, ans) : isQuestionAnswered(q) ? "Відповідність заповнено" : "Заповніть зіставлення"}</span>
         <div class="q-actions"><button class="btn btn-primary check-answer-btn" type="button" ${isQuestionAnswered(q) ? "" : "disabled"}>Відповісти</button><button class="clear-q-btn" type="button">Очистити</button></div>
@@ -287,7 +294,14 @@
     }
     if (examQuestions.length) {
       const fragment = document.createDocumentFragment();
-      examQuestions.forEach((q, index) => fragment.appendChild(renderExamCard(q, index)));
+      const displayQuestions = reviewMistakesOnly
+        ? examQuestions.filter((q) => isExamMistake(q, userAnswers[answerKey(q)] || {}))
+        : examQuestions;
+      if (!displayQuestions.length) {
+        containerEl.innerHTML = `<div class="empty-state">Помилок і пропущених завдань немає. Чудова робота!</div>`;
+        return;
+      }
+      displayQuestions.forEach((q) => fragment.appendChild(renderExamCard(q, examQuestions.indexOf(q))));
       containerEl.appendChild(fragment);
       return;
     }
@@ -308,11 +322,12 @@
     card.className = "q-card";
     const ans = userAnswers[answerKey(q)] || {};
     const submitted = Boolean(ans.examSubmitted);
+    const showResults = submitted || examFinished;
     let content = "";
     if (q.type === "single") {
       const answerIdx = Number.isInteger(q.correctIndex) ? q.correctIndex : q.answerIndex;
       content = `<div class="options-list">${(q.options || []).map((opt, i) => {
-        const resultClass = submitted && Number.isInteger(answerIdx)
+        const resultClass = showResults && Number.isInteger(answerIdx)
           ? i === answerIdx ? "is-correct" : ans.selectedIndex === i ? "is-wrong" : ""
           : "";
         return `<label class="option-item ${ans.selectedIndex === i ? "selected" : ""} ${resultClass}"><input type="radio" name="exam-${q.uid || q.id}" value="${i}" ${ans.selectedIndex === i ? "checked" : ""} ${submitted || examFinished ? "disabled" : ""}><span class="option-letter">${letters[i] || i + 1}</span><span>${escapeHtml(opt)}</span></label>`;
@@ -321,12 +336,13 @@
       content = `<div class="matching-table">${(q.left || []).map((item) => {
         const correctPairs = q.correctPairs || q.answerPairs;
         const chosen = (ans.pairs || {})[item.key];
-        const resultClass = submitted && correctPairs ? chosen === correctPairs[item.key] ? "is-correct" : "is-wrong" : "";
-        return `<label class="match-row ${resultClass}"><span class="match-left"><strong>${escapeHtml(item.key)}.</strong> ${escapeHtml(item.text)}</span><select class="match-select" data-left="${escapeHtml(item.key)}" ${submitted || examFinished ? "disabled" : ""}><option value="">— Оберіть —</option>${(q.right || []).map(r => `<option value="${escapeHtml(r.key)}" ${chosen === r.key ? "selected" : ""}>${escapeHtml(r.key)}</option>`).join("")}</select></label>`;
+        const resultClass = showResults && correctPairs ? chosen === correctPairs[item.key] ? "is-correct" : chosen ? "is-wrong" : "" : "";
+        const correctHint = showResults && correctPairs ? `<span class="correct-pair-hint">Правильно: ${escapeHtml(correctPairs[item.key])}</span>` : "";
+        return `<label class="match-row ${resultClass}"><span class="match-left"><strong>${escapeHtml(item.key)}.</strong> ${escapeHtml(item.text)}</span><select class="match-select" data-left="${escapeHtml(item.key)}" ${submitted || examFinished ? "disabled" : ""}><option value="">— Оберіть —</option>${(q.right || []).map(r => `<option value="${escapeHtml(r.key)}" ${chosen === r.key ? "selected" : ""}>${escapeHtml(r.key)}</option>`).join("")}</select>${correctHint}</label>`;
       }).join("")}</div><div class="match-right-ref"><strong>Варіанти:</strong><ul>${(q.right || []).map(r => `<li><strong>${escapeHtml(r.key)}.</strong> ${escapeHtml(r.text)}</li>`).join("")}</ul></div>`;
     }
-    const feedback = submitted ? examFeedback(q, ans) : "";
-    card.innerHTML = `<div class="q-header"><span class="q-badge">Іспит · ${index + 1} / ${examQuestions.length}</span><span class="q-type-tag">${q.type === "matching" ? "Встановлення відповідності" : "Одна правильна відповідь"}</span></div>${renderQuestionText(q)}${content}${renderAnswerNote(q, submitted)}<div class="q-footer"><span>${feedback}</span><button class="btn btn-primary exam-submit" type="button" ${submitted || examFinished ? "disabled" : ""}>Відповісти</button></div>`;
+    const feedback = submitted ? examFeedback(q, ans) : examFinished ? `Без відповіді. ${examFeedback(q, ans)}` : "";
+    card.innerHTML = `<div class="q-header"><span class="q-badge">Іспит · ${index + 1} / ${examQuestions.length}</span><span class="q-type-tag">${q.type === "matching" ? "Встановлення відповідності" : "Одна правильна відповідь"}</span></div>${renderQuestionText(q)}${content}${showResults ? renderExplanation(q) : ""}<div class="q-footer"><span>${feedback}</span><button class="btn btn-primary exam-submit" type="button" ${submitted || examFinished ? "disabled" : ""}>Відповісти</button></div>`;
     card.querySelectorAll('input[type="radio"]').forEach(input => input.addEventListener("change", () => {
       userAnswers[answerKey(q)] = { ...(userAnswers[answerKey(q)] || {}), selectedIndex: Number(input.value) }; saveProgress();
     }));
@@ -361,6 +377,59 @@
     return `${correct === q.left.length ? "Правильно." : `Правильно: ${correct} із ${q.left.length}.`} Відповідь: ${escapeHtml(answer)}`;
   }
 
+  function getAnswerResult(q, ans) {
+    if (!ans || !ans.examSubmitted) return "unanswered";
+    if (q.type === "single") {
+      const key = Number.isInteger(q.correctIndex) ? q.correctIndex : q.answerIndex;
+      return Number.isInteger(key) ? (ans.selectedIndex === key ? "correct" : "wrong") : "ungraded";
+    }
+    const pairs = q.correctPairs || q.answerPairs;
+    if (!pairs) return "ungraded";
+    return (q.left || []).every((item) => (ans.pairs || {})[item.key] === pairs[item.key]) ? "correct" : "wrong";
+  }
+
+  function isExamMistake(q, ans) {
+    return ["wrong", "unanswered"].includes(getAnswerResult(q, ans));
+  }
+
+  function renderExplanation(q) {
+    const explanation = q.explanation || q.note;
+    const text = explanation
+      ? escapeHtml(explanation)
+      : "Окремого пояснення в матеріалах збірника немає. Перевірте правильний варіант і за потреби повторіть цю тему.";
+    return `<details class="answer-explanation"><summary>Пояснення до відповіді</summary><p>${text}</p></details>`;
+  }
+
+  function renderExamSummary() {
+    const counts = { correct: 0, wrong: 0, unanswered: 0, ungraded: 0 };
+    let earnedPoints = 0;
+    let possiblePoints = 0;
+    examQuestions.forEach((q) => {
+      const ans = userAnswers[answerKey(q)] || {};
+      if (q.type === "single") {
+        const key = Number.isInteger(q.correctIndex) ? q.correctIndex : q.answerIndex;
+        if (Number.isInteger(key)) {
+          possiblePoints += 1;
+          if (ans.examSubmitted && ans.selectedIndex === key) earnedPoints += 1;
+        }
+      } else {
+        const keyPairs = q.correctPairs || q.answerPairs;
+        if (keyPairs) {
+          (q.left || []).forEach((item) => {
+            possiblePoints += 1;
+            if (ans.examSubmitted && (ans.pairs || {})[item.key] === keyPairs[item.key]) earnedPoints += 1;
+          });
+        }
+      }
+    });
+    examQuestions.forEach((q) => { counts[getAnswerResult(q, userAnswers[answerKey(q)] || {})] += 1; });
+    examSummaryEl.innerHTML = `<h3>Підсумок іспиту</h3><div class="summary-stats"><div><strong>${counts.correct}</strong><span>Правильно</span></div><div><strong>${counts.wrong}</strong><span>Помилки</span></div><div><strong>${counts.unanswered}</strong><span>Без відповіді</span></div><div><strong>${possiblePoints ? `${earnedPoints} / ${possiblePoints}` : "—"}</strong><span>Балів за відомими ключами</span></div></div>${counts.ungraded ? `<p class="summary-note">${counts.ungraded} завдань не вдалося автоматично оцінити: для них бракує ключа.</p>` : ""}`;
+    examSummaryEl.hidden = false;
+    const hasReview = examQuestions.some((q) => isExamMistake(q, userAnswers[answerKey(q)] || {}));
+    reviewMistakesBtn.hidden = !hasReview;
+    reviewMistakesBtn.textContent = reviewMistakesOnly ? "Показати всі завдання іспиту" : "Переглянути помилки";
+  }
+
   function updateExamTimer() {
     const left = Math.max(0, Math.ceil((examEndsAt - Date.now()) / 1000));
     examTimerEl.textContent = `${String(Math.floor(left / 60)).padStart(2, "0")}:${String(left % 60).padStart(2, "0")}`;
@@ -374,8 +443,16 @@
     finishExamBtn.hidden = true;
     const submittedCount = examQuestions.filter(q => userAnswers[answerKey(q)] && userAnswers[answerKey(q)].examSubmitted).length;
     examStatusEl.textContent = `Іспит завершено. Відповіли на ${submittedCount} із ${examQuestions.length} завдань.`;
+    renderExamSummary();
     renderQuestions();
   }
+
+  reviewMistakesBtn.addEventListener("click", () => {
+    reviewMistakesOnly = !reviewMistakesOnly;
+    reviewMistakesBtn.textContent = reviewMistakesOnly ? "Показати всі завдання іспиту" : "Переглянути помилки";
+    renderQuestions();
+    if (reviewMistakesOnly) window.scrollTo({ top: containerEl.offsetTop - 12, behavior: "smooth" });
+  });
 
   document.getElementById("startExamBtn").addEventListener("click", () => {
     const count = Number(examSizeEl.value);
@@ -385,6 +462,9 @@
     examQuestions = pool.slice(0, count);
     examQuestions.forEach(q => { delete userAnswers[answerKey(q)]; });
     examFinished = false;
+    reviewMistakesOnly = false;
+    examSummaryEl.hidden = true;
+    reviewMistakesBtn.hidden = true;
     setView("exam");
     examEndsAt = Date.now() + (count === 40 ? 60 : 90) * 60 * 1000;
     document.getElementById("startExamBtn").textContent = "Почати новий іспит";
@@ -410,10 +490,6 @@
       ? `<p><a href="${escapeHtml(q.source)}" target="_blank" rel="noopener noreferrer">Сторінка збірника (PDF)</a></p>`
       : "";
     return `<p class="q-text">${escapeHtml(q.question)}</p>${source}`;
-  }
-
-  function renderAnswerNote(q, checked) {
-    return checked && q.note ? `<div class="q-note">${escapeHtml(q.note)}</div>` : "";
   }
 
   filterBtns.forEach((btn) => {
