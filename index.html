@@ -31,15 +31,16 @@
     <nav class="mode-switch" aria-label="Режим роботи">
       <button id="allModeBtn" class="mode-btn active" type="button">Усі запитання</button>
       <button id="examModeBtn" class="mode-btn" type="button">Іспит</button>
+      <button id="mistakesModeBtn" class="mode-btn" type="button">Помилки <span id="mistakeCount">0</span></button>
     </nav>
 
     <section class="exam-panel" id="examPanel" hidden>
       <div>
-        <h2>Іспит</h2>
-        <p>Оберіть кількість завдань. Час: 60 хвилин для 40 або 90 хвилин для 60 завдань.</p>
+        <h2 id="examTitle">Іспит</h2>
+        <p id="examDescription">Оберіть кількість завдань. Час: 60 хвилин для 40 або 90 хвилин для 60 завдань.</p>
       </div>
       <div class="exam-actions">
-        <label for="examSize">Кількість завдань</label>
+        <label id="examSizeLabel" for="examSize">Кількість завдань</label>
         <select id="examSize"><option value="40">40 завдань · 60 хв</option><option value="60">60 завдань · 90 хв</option></select>
         <button id="startExamBtn" class="btn btn-primary" type="button">Почати іспит</button>
         <strong id="examTimer" aria-live="polite"></strong>

@@ -128,9 +128,11 @@ body {
   gap: 12px 20px;
 }
 
-.mode-switch { display: flex; gap: 8px; margin-top: 16px; }
+.mode-switch { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 16px; }
 .mode-btn { padding: 9px 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); font-weight: 600; cursor: pointer; }
 .mode-btn.active { border-color: var(--primary); background: var(--primary); color: white; }
+#mistakeCount { display: inline-grid; place-items: center; min-width: 22px; height: 22px; margin-left: 4px; padding: 0 6px; border-radius: 999px; background: rgba(29, 78, 216, .1); font-size: 12px; }
+.mode-btn.active #mistakeCount { background: rgba(255, 255, 255, .2); }
 
 .exam-panel h2 { margin: 0; font-size: 18px; }
 .exam-panel p { margin: 3px 0 0; color: var(--muted); font-size: 13px; }
@@ -539,15 +541,15 @@ body {
   }
 
   .mode-switch {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 8px;
     margin-top: 12px;
   }
 
   .mode-btn {
     min-height: 44px;
-    padding: 9px 8px;
+    padding: 8px 5px;
+    font-size: 13px;
   }
 
   .controls-panel,

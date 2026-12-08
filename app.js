@@ -1,6 +1,7 @@
 (function () {
   const STORAGE_KEY = "istoriya_ukrainy_test_progress_v2";
   const LEGACY_STORAGE_KEY = "istoriya_ukrainy_test_progress_v1";
+  const MISTAKES_STORAGE_KEY = "istoriya_ukrainy_mistakes_v1";
   const letters = ["А", "Б", "В", "Г"];
 
   let allQuestions = Array.isArray(window.QUESTIONS_DATA) ? [...window.QUESTIONS_DATA] : [];
@@ -8,7 +9,9 @@
   let currentFilter = "all";
   let searchQuery = "";
   let userAnswers = loadProgress();
+  let mistakeQuestionIds = loadMistakes();
   let examQuestions = [];
+  let examKind = "standard";
   let examEndsAt = 0;
   let examFinished = false;
   let reviewMistakesOnly = false;
@@ -30,16 +33,22 @@
   const controlsPanelEl = document.querySelector(".controls-panel");
   const examSummaryEl = document.getElementById("examSummary");
   const reviewMistakesBtn = document.getElementById("reviewMistakesBtn");
+  const mistakesModeBtn = document.getElementById("mistakesModeBtn");
+  const mistakeCountEl = document.getElementById("mistakeCount");
+  const examTitleEl = document.getElementById("examTitle");
+  const examDescriptionEl = document.getElementById("examDescription");
+  const examSizeLabelEl = document.getElementById("examSizeLabel");
   const allModeBtn = document.getElementById("allModeBtn");
   const examModeBtn = document.getElementById("examModeBtn");
   let currentView = "all";
 
   function setView(view) {
     currentView = view;
-    examPanelEl.hidden = view !== "exam";
+    examPanelEl.hidden = view === "all";
     controlsPanelEl.hidden = view !== "all";
     allModeBtn.classList.toggle("active", view === "all");
     examModeBtn.classList.toggle("active", view === "exam");
+    mistakesModeBtn.classList.toggle("active", view === "mistakes");
     if (view === "all" && examQuestions.length) {
       clearInterval(examTimerId);
       examQuestions = [];
@@ -55,7 +64,33 @@
   }
 
   allModeBtn.addEventListener("click", () => setView("all"));
-  examModeBtn.addEventListener("click", () => setView("exam"));
+  examModeBtn.addEventListener("click", () => openExamMode("standard"));
+  mistakesModeBtn.addEventListener("click", () => openExamMode("mistakes"));
+
+  function openExamMode(kind) {
+    if (examQuestions.length) clearInterval(examTimerId);
+    examQuestions = [];
+    examFinished = false;
+    reviewMistakesOnly = false;
+    examKind = kind;
+    examSummaryEl.hidden = true;
+    reviewMistakesBtn.hidden = true;
+    finishExamBtn.hidden = true;
+    examTimerEl.textContent = "";
+    examTitleEl.textContent = kind === "mistakes" ? "Іспит з помилок" : "Іспит";
+    examDescriptionEl.textContent = kind === "mistakes"
+      ? `Завдання, на які ти раніше відповів неправильно. Час — 90 секунд на кожне. Збережено помилок: ${mistakeQuestionIds.size}.`
+      : "Оберіть кількість завдань. Час: 60 хвилин для 40 або 90 хвилин для 60 завдань.";
+    examSizeLabelEl.hidden = kind === "mistakes";
+    examSizeEl.hidden = kind === "mistakes";
+    document.getElementById("startExamBtn").textContent = kind === "mistakes" ? "Почати іспит з помилок" : "Почати іспит";
+    document.getElementById("startExamBtn").disabled = kind === "mistakes" && mistakeQuestionIds.size === 0;
+    examStatusEl.textContent = kind === "mistakes" && mistakeQuestionIds.size === 0
+      ? "Поки немає збережених помилок. Спочатку перевір відповіді у тренажері або пройди звичайний іспит."
+      : "";
+    setView(kind === "mistakes" ? "mistakes" : "exam");
+    renderQuestions();
+  }
 
   function loadProgress() {
     try {
@@ -78,6 +113,35 @@
       return migrated;
     } catch (e) {
       return {};
+    }
+  }
+
+  function loadMistakes() {
+    try {
+      const stored = JSON.parse(localStorage.getItem(MISTAKES_STORAGE_KEY) || "[]");
+      return new Set(Array.isArray(stored) ? stored.map(String) : []);
+    } catch (e) {
+      return new Set();
+    }
+  }
+
+  function saveMistakes() {
+    try {
+      localStorage.setItem(MISTAKES_STORAGE_KEY, JSON.stringify([...mistakeQuestionIds]));
+    } catch (e) {
+      // ignore storage errors
+    }
+    updateMistakeCount();
+  }
+
+  function updateMistakeCount() {
+    mistakeCountEl.textContent = String(mistakeQuestionIds.size);
+    if (examKind === "mistakes") {
+      examDescriptionEl.textContent = `Завдання, на які ти раніше відповів неправильно. Час — 90 секунд на кожне. Збережено помилок: ${mistakeQuestionIds.size}.`;
+      document.getElementById("startExamBtn").disabled = mistakeQuestionIds.size === 0;
+      if (!examQuestions.length && mistakeQuestionIds.size === 0) {
+        examStatusEl.textContent = "Поки немає збережених помилок. Спочатку перевір відповіді у тренажері або пройди звичайний іспит.";
+      }
     }
   }
 
@@ -187,7 +251,9 @@
     card.querySelector(".check-answer-btn").addEventListener("click", () => {
       if (!Number.isInteger(userAnswers[answerKey(q)]?.selectedIndex)) return;
       userAnswers[answerKey(q)] = { ...userAnswers[answerKey(q)], checked: true };
-      saveProgress(); applyFilters();
+      saveProgress();
+      rememberPracticeMistake(q, userAnswers[answerKey(q)]);
+      applyFilters();
     });
 
     card.querySelector(".clear-q-btn").addEventListener("click", () => {
@@ -274,7 +340,9 @@
     card.querySelector(".check-answer-btn").addEventListener("click", () => {
       if (!isQuestionAnswered(q)) return;
       userAnswers[answerKey(q)] = { ...userAnswers[answerKey(q)], checked: true };
-      saveProgress(); applyFilters();
+      saveProgress();
+      rememberPracticeMistake(q, userAnswers[answerKey(q)]);
+      applyFilters();
     });
 
     card.querySelector(".clear-q-btn").addEventListener("click", () => {
@@ -288,8 +356,10 @@
 
   function renderQuestions() {
     containerEl.innerHTML = "";
-    if (currentView === "exam" && !examQuestions.length) {
-      containerEl.innerHTML = `<div class="empty-state">Оберіть кількість завдань і натисніть «Почати іспит».</div>`;
+    if (currentView !== "all" && !examQuestions.length) {
+      containerEl.innerHTML = currentView === "mistakes"
+        ? `<div class="empty-state">${mistakeQuestionIds.size ? "Натисни «Почати іспит з помилок», щоб повторити складні завдання." : "Поки що збережених помилок немає. Перевір відповіді у тренажері або пройди звичайний іспит, щоб зібрати питання для повторення."}</div>`
+        : `<div class="empty-state">Оберіть кількість завдань і натисніть «Почати іспит».</div>`;
       return;
     }
     if (examQuestions.length) {
@@ -355,7 +425,10 @@
       const current = userAnswers[answerKey(q)] || {};
       const complete = q.type === "single" ? Number.isInteger(current.selectedIndex) : (q.left || []).every(item => current.pairs && current.pairs[item.key]);
       if (!complete) { examStatusEl.textContent = "Спочатку оберіть відповідь для цього завдання."; return; }
-      userAnswers[answerKey(q)] = { ...current, examSubmitted: true }; saveProgress(); renderQuestions();
+      userAnswers[answerKey(q)] = { ...current, examSubmitted: true };
+      saveProgress();
+      rememberExamResult(q, userAnswers[answerKey(q)]);
+      renderQuestions();
       const next = containerEl.querySelectorAll(".q-card")[index + 1]; if (next) next.scrollIntoView({ behavior: "smooth", block: "start" });
     });
     return card;
@@ -392,12 +465,47 @@
     return ["wrong", "unanswered"].includes(getAnswerResult(q, ans));
   }
 
+  function rememberExamResult(q, ans) {
+    const result = getAnswerResult(q, ans);
+    const key = String(answerKey(q));
+    if (examKind === "mistakes") {
+      if (result === "correct") mistakeQuestionIds.delete(key);
+    } else if (result === "wrong") {
+      mistakeQuestionIds.add(key);
+    }
+    saveMistakes();
+  }
+
+  function rememberPracticeMistake(q, ans) {
+    if (getAnswerResult(q, { ...ans, examSubmitted: true }) === "wrong") {
+      mistakeQuestionIds.add(String(answerKey(q)));
+      saveMistakes();
+    }
+  }
+
+  function recoverRecordedMistakes() {
+    let changed = false;
+    allQuestions.forEach((q) => {
+      const ans = userAnswers[answerKey(q)];
+      if (!ans || (!ans.checked && !ans.examSubmitted)) return;
+      if (getAnswerResult(q, { ...ans, examSubmitted: true }) === "wrong") {
+        const key = String(answerKey(q));
+        if (!mistakeQuestionIds.has(key)) {
+          mistakeQuestionIds.add(key);
+          changed = true;
+        }
+      }
+    });
+    if (changed) saveMistakes();
+  }
+
   function renderExplanation(q) {
-    const explanation = q.explanation || q.note;
-    const text = explanation
-      ? escapeHtml(explanation)
-      : "Окремого пояснення в матеріалах збірника немає. Перевірте правильний варіант і за потреби повторіть цю тему.";
-    return `<details class="answer-explanation"><summary>Пояснення до відповіді</summary><p>${text}</p></details>`;
+    const explanation = q.explanation ? `<p>${escapeHtml(q.explanation)}</p>` : "";
+    const note = q.note ? `<p class="answer-note"><strong>Примітка:</strong> ${escapeHtml(q.note)}</p>` : "";
+    const fallback = explanation || note
+      ? ""
+      : `<p>Окремого пояснення в матеріалах збірника немає. Перевір правильний варіант і за потреби повтори цю тему.</p>`;
+    return `<details class="answer-explanation"><summary>Пояснення до відповіді</summary>${explanation}${note}${fallback}</details>`;
   }
 
   function renderExamSummary() {
@@ -455,21 +563,29 @@
   });
 
   document.getElementById("startExamBtn").addEventListener("click", () => {
-    const count = Number(examSizeEl.value);
-    if (allQuestions.length < count) { examStatusEl.textContent = `У базі є лише ${allQuestions.length} завдань.`; return; }
-    const pool = [...allQuestions];
+    const pool = examKind === "mistakes"
+      ? allQuestions.filter((q) => mistakeQuestionIds.has(String(answerKey(q))))
+      : [...allQuestions];
+    if (examKind === "mistakes" && !pool.length) {
+      examStatusEl.textContent = "Немає збережених помилок для повторення.";
+      updateMistakeCount();
+      return;
+    }
+    const requestedCount = Number(examSizeEl.value);
+    if (examKind === "standard" && allQuestions.length < requestedCount) { examStatusEl.textContent = `У базі є лише ${allQuestions.length} завдань.`; return; }
     for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
-    examQuestions = pool.slice(0, count);
+    examQuestions = examKind === "mistakes" ? pool : pool.slice(0, requestedCount);
+    const count = examQuestions.length;
     examQuestions.forEach(q => { delete userAnswers[answerKey(q)]; });
     examFinished = false;
     reviewMistakesOnly = false;
     examSummaryEl.hidden = true;
     reviewMistakesBtn.hidden = true;
-    setView("exam");
-    examEndsAt = Date.now() + (count === 40 ? 60 : 90) * 60 * 1000;
-    document.getElementById("startExamBtn").textContent = "Почати новий іспит";
+    setView(examKind === "mistakes" ? "mistakes" : "exam");
+    examEndsAt = Date.now() + (examKind === "mistakes" ? count * 90 * 1000 : (count === 40 ? 60 : 90) * 60 * 1000);
+    document.getElementById("startExamBtn").textContent = examKind === "mistakes" ? "Почати знову" : "Почати новий іспит";
     finishExamBtn.hidden = false;
-    examStatusEl.textContent = `Іспит розпочато: ${count} завдань.`;
+    examStatusEl.textContent = examKind === "mistakes" ? `Іспит з помилок розпочато: ${count} завдань.` : `Іспит розпочато: ${count} завдань.`;
     applyFilters();
     updateExamTimer();
     clearInterval(examTimerId); examTimerId = setInterval(updateExamTimer, 1000);
@@ -517,11 +633,15 @@
   resetAllBtnEl.addEventListener("click", () => {
     if (confirm("Очистити всі збережені відповіді?")) {
       userAnswers = {};
+      mistakeQuestionIds = new Set();
       saveProgress();
+      saveMistakes();
       applyFilters();
     }
   });
 
+  recoverRecordedMistakes();
   updateStats();
+  updateMistakeCount();
   applyFilters();
 })();
